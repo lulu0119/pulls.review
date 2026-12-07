@@ -1,0 +1,107 @@
+diff --git a/dist/components/VirtualizedFileDiff.js b/dist/components/VirtualizedFileDiff.js
+index eb34dd4a774cb06add3280fe6abd5f0dc292505e..3c453670236226bd678fa9a91562f84928f003a7 100644
+--- a/dist/components/VirtualizedFileDiff.js
++++ b/dist/components/VirtualizedFileDiff.js
+@@ -544,6 +544,7 @@ var VirtualizedFileDiff = class extends FileDiff {
+ 			this.top = this.getVirtualizedTop();
+ 			this.isVisible = true;
+ 		} else if (!visible && this.isVisible) {
++			if (this.placeHolder == null && this.pre != null) this.reconcileHeights();
+ 			this.isVisible = false;
+ 			this.rerender();
+ 		}
+@@ -711,7 +712,7 @@ var VirtualizedFileDiff = class extends FileDiff {
+ 		const windowSpecs = this.virtualizer.getWindowSpecs();
+ 		const fileTop = this.top ?? 0;
+ 		const renderRange = this.computeRenderRangeFromWindow(pendingRenderDiff, fileTop, windowSpecs);
+-		return super.render({
++		const rendered = super.render({
+ 			fileDiff: nextFileDiff,
+ 			fileContainer,
+ 			renderRange,
+@@ -720,6 +721,11 @@ var VirtualizedFileDiff = class extends FileDiff {
+ 			...fileInput,
+ 			...fileInputProps
+ 		});
++		if (!rendered && this.isSimpleMode() && this.getRenderedDiff() == null && this.placeHolder == null && this.height > 0) {
++			this.renderRange = void 0;
++			this.renderPlaceholder(this.height);
++		}
++		return rendered;
+ 	}
+ 	finalizeRender() {
+ 		if (!areDiffTargetsEqual(this.getRenderedDiff(), this.pendingRender?.diff)) throw new Error("VirtualizedFileDiff.render: rendered a different diff than its prepared layout");
+diff --git a/dist/components/Virtualizer.d.ts b/dist/components/Virtualizer.d.ts
+index 815eb91136b6615939c7ae69561b9b252dc4e3d8..bb279d2ad7963dfba77bcee7d6af7d5450c52ae2 100644
+--- a/dist/components/Virtualizer.d.ts
++++ b/dist/components/Virtualizer.d.ts
+@@ -23,6 +23,7 @@ declare class Virtualizer {
+   readonly __id: string;
+   readonly config: VirtualizerConfig;
+   type: 'simple';
++  scrollFixPaused: boolean;
+   private intersectionObserver;
+   private scrollTop;
+   private height;
+diff --git a/dist/components/Virtualizer.js b/dist/components/Virtualizer.js
+index 4063b992bf7c4958c0d8a305977280ea9a3a7330..b7b479f77759f0ce21483ce6ce12aaca38463fcc 100644
+--- a/dist/components/Virtualizer.js
++++ b/dist/components/Virtualizer.js
+@@ -23,6 +23,7 @@ var Virtualizer = class Virtualizer {
+ 	__id = `virtualizer-${++instance}`;
+ 	config;
+ 	type = "simple";
++	scrollFixPaused = false;
+ 	intersectionObserver;
+ 	scrollTop = 0;
+ 	height = 0;
+@@ -244,6 +245,10 @@ var Virtualizer = class Virtualizer {
+ 		}
+ 		this.visibleInstancesDirty = false;
+ 		this.renderedObservers = this.observers.size;
++		if (this.reconcileQueue.size > 0) {
++			for (const instance of this.reconcileQueue) if (instance.reconcileHeights()) instancesHaveChanged = true;
++			this.reconcileQueue.clear();
++		}
+ 		const anchor = this.getScrollAnchor(this.height);
+ 		const updatedInstances = /* @__PURE__ */ new Set();
+ 		for (const instance of wrapperDirty ? this.observers.values() : this.visibleInstances.values()) if (instance.onRender(wrapperDirty)) updatedInstances.add(instance);
+@@ -265,14 +270,14 @@ var Virtualizer = class Virtualizer {
+ 		this.instancesChanged.clear();
+ 	};
+ 	scrollFix(anchor) {
+-		if (anchor == null) return;
++		if (anchor == null || this.scrollFixPaused) return;
+ 		const scrollContainer = this.getScrollContainerElement();
+ 		const { lineIndex, lineOffset, fileElement, fileOffset, fileTypeOffset } = anchor;
+ 		if (lineIndex != null && lineOffset != null) {
+ 			const element = fileElement.shadowRoot?.querySelector(`[data-line][data-line-index="${lineIndex}"]`);
+ 			if (element instanceof HTMLElement) {
+ 				const top = getRelativeBoundingTop(element, scrollContainer);
+-				if (top !== lineOffset) {
++				if (Math.abs(top - lineOffset) >= 1) {
+ 					const scrollOffset = top - lineOffset;
+ 					this.applyScrollFix(scrollOffset);
+ 				}
+@@ -281,10 +286,10 @@ var Virtualizer = class Virtualizer {
+ 		}
+ 		const top = getRelativeBoundingTop(fileElement, scrollContainer);
+ 		if (fileTypeOffset === "top") {
+-			if (top !== fileOffset) this.applyScrollFix(top - fileOffset);
++			if (Math.abs(top - fileOffset) >= 1) this.applyScrollFix(top - fileOffset);
+ 		} else {
+ 			const bottom = top + fileElement.getBoundingClientRect().height;
+-			if (bottom !== fileOffset) this.applyScrollFix(bottom - fileOffset);
++			if (Math.abs(bottom - fileOffset) >= 1) this.applyScrollFix(bottom - fileOffset);
+ 		}
+ 	}
+ 	applyScrollFix(scrollOffset) {
+@@ -353,7 +358,7 @@ var Virtualizer = class Virtualizer {
+ 				instance.setVisibility(true);
+ 				this.visibleInstances.set(target, instance);
+ 				this.visibleInstancesDirty = true;
+-			} else if (!isIntersecting && this.visibleInstances.has(target)) {
++			} else if (!isIntersecting && (this.visibleInstances.has(target) || instance.isVisible)) {
+ 				instance.setVisibility(false);
+ 				this.visibleInstances.delete(target);
+ 				this.visibleInstancesDirty = true;

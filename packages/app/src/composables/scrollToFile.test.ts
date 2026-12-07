@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { smoothScroll } from '../state/smooth-scroll'
-import { scrollToFile } from './scrollToFile'
+import { registerScrollVirtualizer, scrollToElement, scrollToFile } from './scrollToFile'
 
 const fixtures: Array<{ settle: () => void }> = []
 
@@ -209,5 +209,64 @@ describe('scrollToFile', () => {
     markerTop = 200
     document.dispatchEvent(new Event('scrollend'))
     expect(marker.scrollIntoView).toHaveBeenCalledTimes(2)
+  })
+
+  it('pauses the registered virtualizer scrollFix while a jump is in flight and resumes on settle', () => {
+    const fixture = mountMarker({ embedded: true })
+    const virtualizer = { scrollFixPaused: false }
+    const unregister = registerScrollVirtualizer(fixture.container, virtualizer)
+
+    scrollToFile(fixture.root, 'abc')
+    expect(virtualizer.scrollFixPaused).toBe(true)
+
+    fixture.setTop(184)
+    fixture.scrollEnd()
+    expect(virtualizer.scrollFixPaused).toBe(false)
+    unregister()
+  })
+
+  it('stops retrying and resumes scrollFix when the user wheels mid-jump', () => {
+    const fixture = mountMarker({ embedded: true })
+    const virtualizer = { scrollFixPaused: false }
+    const unregister = registerScrollVirtualizer(fixture.container, virtualizer)
+
+    scrollToFile(fixture.root, 'abc')
+    expect(virtualizer.scrollFixPaused).toBe(true)
+
+    fixture.container.dispatchEvent(new Event('wheel'))
+    expect(virtualizer.scrollFixPaused).toBe(false)
+
+    fixture.scrollEnd()
+    expect(fixture.marker.scrollIntoView).toHaveBeenCalledTimes(1)
+    unregister()
+  })
+
+  it('treats a target clamped at the bottom scroll boundary as settled', () => {
+    const fixture = mountMarker({ embedded: true, top: 500 })
+    const virtualizer = { scrollFixPaused: false }
+    const unregister = registerScrollVirtualizer(fixture.container, virtualizer)
+
+    scrollToElement(fixture.marker)
+    expect(fixture.marker.scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(virtualizer.scrollFixPaused).toBe(true)
+
+    // Scroll container reaches the bottom (`scrollHeight - clientHeight = 1400`) while target still sits below margin.
+    fixture.container.scrollTop = 1400
+    fixture.scrollEnd()
+    expect(fixture.marker.scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(virtualizer.scrollFixPaused).toBe(false)
+    unregister()
+  })
+
+  it('skips hidden targets without pausing scrollFix', () => {
+    const fixture = mountMarker({ embedded: true })
+    const virtualizer = { scrollFixPaused: false }
+    const unregister = registerScrollVirtualizer(fixture.container, virtualizer)
+    fixture.marker.checkVisibility = () => false
+
+    scrollToElement(fixture.marker)
+    expect(fixture.marker.scrollIntoView).not.toHaveBeenCalled()
+    expect(virtualizer.scrollFixPaused).toBe(false)
+    unregister()
   })
 })

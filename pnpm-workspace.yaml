@@ -114,3 +114,5 @@ catalogs:
     fake-indexeddb: ^6.2.6
     happy-dom: ^21.0.4
     vitest: ^5.0.5
+patchedDependencies:
+  '@pierre/diffs@1.6.1': patches/@pierre__diffs@1.6.1.patch

@@ -11,12 +11,11 @@ import mermaid from '@comark/vue/plugins/mermaid'
 import { Virtualizer } from '@pierre/diffs'
 import { useElementBounding, useElementSize, useEventListener } from '@vueuse/core'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, useId, useTemplateRef, watch } from 'vue'
-import { scrollToFile } from '../../composables/scrollToFile'
+import { registerScrollVirtualizer, scrollToElement, scrollToFile } from '../../composables/scrollToFile'
 import { useDragResize } from '../../composables/useDragResize'
 import { autoRefresh } from '../../state/auto-refresh'
 import { CHAT_PANEL_DOCK_MIN_WIDTH } from '../../state/chat-panel'
 import { GROUP_SIDEBAR_MAX_RATIO, GROUP_SIDEBAR_MIN_WIDTH, groupSidebarWidth, isWide, showGroupSidebar } from '../../state/group-nav'
-import { scrollBehavior } from '../../state/smooth-scroll'
 import { chatDraftKey } from '../chat/chat-quotes'
 import GithubTokenRecovery from '../settings/GithubTokenRecovery.vue'
 import { diffVirtualizerKey } from './diff-virtualizer'
@@ -71,6 +70,7 @@ provide(groupCollapseKey, collapsedGroups)
 const chatDraft = reactive<ChatDraft>({ open: false, quotes: [] })
 provide(chatDraftKey, chatDraft)
 const rootEl = useTemplateRef<HTMLElement>('root')
+let unregisterScrollVirtualizer: (() => void) | undefined
 onMounted(() => {
   // Read from the DOM, not `props.document`: the embed derives its shadow root from a
   // template ref that is only set after this mounts, so the prop is still the window's
@@ -78,9 +78,14 @@ onMounted(() => {
   // In full-tab embed mode (`windowScroll`), the browser window scrolls the whole page
   // even though this component still lives inside a ShadowRoot.
   const root = rootEl.value!
-  virtualizer.setup(!props.windowScroll && root.getRootNode() instanceof ShadowRoot ? root : document)
+  const scrollTarget = !props.windowScroll && root.getRootNode() instanceof ShadowRoot ? root : document
+  virtualizer.setup(scrollTarget)
+  unregisterScrollVirtualizer = registerScrollVirtualizer(scrollTarget, virtualizer)
 })
-onBeforeUnmount(() => virtualizer.cleanUp())
+onBeforeUnmount(() => {
+  unregisterScrollVirtualizer?.()
+  virtualizer.cleanUp()
+})
 
 function toggleGroup(key: string) {
   if (collapsedGroups.has(key))
@@ -173,7 +178,7 @@ watch([groups, headerHeight], () => nextTick(() => {
 function scrollToGroup(key: string) {
   collapsedGroups.delete(key)
   nextTick(() => {
-    (props.document ?? document).getElementById(`group-${key}`)?.scrollIntoView({ behavior: scrollBehavior.value, block: 'start' })
+    scrollToElement((props.document ?? document).getElementById(`group-${key}`))
   })
 }
 
@@ -189,7 +194,7 @@ function selectFileFromDrawer(sha: string, groupKey: string, parentKey?: string)
 
 function selectDescription() {
   descriptionOpen.value = true
-  ;(props.document ?? document).getElementById(descriptionId)?.scrollIntoView({ behavior: scrollBehavior.value, block: 'start' })
+  scrollToElement((props.document ?? document).getElementById(descriptionId))
 }
 
 // Once dragged, the sidebar takes that width over its default `w-64` - capped, so the
