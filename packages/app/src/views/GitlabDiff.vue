@@ -3,21 +3,28 @@ import type { GitlabRef } from '@pulls.review/core/gitlab'
 import ActionButton from '@antfu/design/components/Action/ActionButton.vue'
 import FeedbackLoading from '@antfu/design/components/Feedback/FeedbackLoading.vue'
 import { createGitlabCommitSource, createGitlabMergeRequestSource } from '@pulls.review/core/gitlab'
-import { onMounted } from 'vue'
+import { computed, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { useAppContext } from '../app-context'
 import DiffsPage from '../components/diff/DiffsPage.vue'
 import { useCommitView } from '../composables/useCommitView'
 import { useDocumentTitle } from '../composables/useDocumentTitle'
 import { gitlabTransport } from '../gitlab-transport'
+import { routeForRef } from '../source-routes'
 import { settings } from '../state/settings'
 import { openSettings } from '../state/settingsModal'
 import { createDiffsStore } from '../stores/diffs-store'
 
-const props = defineProps<{ sourceRef: GitlabRef }>()
+const props = defineProps<{ sourceRef: GitlabRef, commit?: string }>()
 const { cache, credentials, llm } = useAppContext()
+const router = useRouter()
 const source = createGitlabMergeRequestSource(props.sourceRef, credentials, gitlabTransport(props.sourceRef.instance, () => settings.value.gitlab))
 const parent = createDiffsStore(source, { cache, llm })
-const { store, commitNav, selected } = useCommitView(parent, sha => createGitlabCommitSource(
+const commit = computed({
+  get: () => props.commit,
+  set: sha => router.push(routeForRef(props.sourceRef, { commit: sha })),
+})
+const { store, commitNav, selected } = useCommitView(commit, parent, sha => createGitlabCommitSource(
   { ...props.sourceRef, sha },
   credentials,
   gitlabTransport(props.sourceRef.instance, () => settings.value.gitlab),

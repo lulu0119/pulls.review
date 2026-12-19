@@ -21,7 +21,7 @@ import { useDocumentTitle } from '../composables/useDocumentTitle'
 import { useRecentDiffs } from '../composables/useRecentDiffs'
 import { useRecentRepositories } from '../composables/useRecentRepositories'
 import { formatTimeAgo } from '../i18n/time-ago'
-import { routeForRef, routeFromSourceUrl } from '../source-routes'
+import { routeFromSourceUrl } from '../source-routes'
 import { settings } from '../state/settings'
 
 const DEMO_PRS = [
@@ -179,7 +179,7 @@ useDocumentTitle(() => t('landing.documentTitle'), ' - ')
           <DiffPill
             v-for="pr in DEMO_PRS"
             :key="`${pr.owner}/${pr.repo}#${pr.number}`"
-            :to="`${routeForRef({ kind: 'github-pr', owner: pr.owner, repo: pr.repo, number: String(pr.number) })}?from=${encodeURIComponent(DEMO_FROM)}`"
+            :to="{ name: 'github-pr', params: { owner: pr.owner, repo: pr.repo, number: pr.number, from: DEMO_FROM } }"
             :parent="`${pr.owner}/${pr.repo}`"
             :label="`#${pr.number}`"
             :state="pr.state"

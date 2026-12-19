@@ -6,10 +6,12 @@ import { createStorage } from 'unstorage'
 import memoryDriver from 'unstorage/drivers/memory'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
-import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import { createMemoryHistory } from 'vue-router'
+import { resolver } from 'vue-router/auto-resolver'
+import { experimental_createRouter, RouterView } from 'vue-router/experimental'
 import { appContextKey } from '../app-context'
+import { routeForRef } from '../source-routes'
 import { settings } from '../state/settings'
-import GitlabPage from './gitlab.vue'
 
 const DiffsPageStub = defineComponent({
   props: ['store', 'commitNav'],
@@ -52,8 +54,8 @@ describe('gitLab page commit navigation', () => {
     const analysis: GroupedResult = { source: 'llm', schemaVersion: 1, generatedAt: '2026-11-01', groups: [{ key: 'core', label: 'Core', summary: 'Preserved explanation.', category: 'core', filePaths: ['a.ts'] }] }
     await cache.diffs.putDiff(key, { ref, title: 'Old cached MR', head: { sha: 'bbb', ref: 'feature' }, files: [] }, 'bbb')
     await cache.diffs.setAnalyzedResult(key, 'llm', analysis)
-    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/review', component: GitlabPage, props: { sourceRef: ref } }] })
-    await router.push('/review')
+    const router = experimental_createRouter({ history: createMemoryHistory(), resolver })
+    await router.push(routeForRef(ref))
     const wrapper = mount(RouterView, {
       global: { plugins: [router], provide: { [appContextKey as symbol]: { cache, credentials } }, stubs: { DiffsPage: DiffsPageStub } },
     })
@@ -62,7 +64,7 @@ describe('gitLab page commit navigation', () => {
       expect(wrapper.findComponent(DiffsPageStub).props('store').aiResult).toEqual(analysis)
       wrapper.findComponent(DiffsPageStub).props('commitNav').select('aaa')
       await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('First commit'))
-      expect(router.currentRoute.value.query.commit).toBe('aaa')
+      expect(router.currentRoute.value.params).toMatchObject({ commit: 'aaa' })
       expect(wrapper.findComponent(DiffsPageStub).props('store').diff.ref.kind).toBe('gitlab-commit')
       wrapper.findComponent(DiffsPageStub).props('commitNav').select()
       await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('Whole MR'))
